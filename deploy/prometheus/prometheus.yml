@@ -1,0 +1,32 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    stack: psyber-prod
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  - job_name: psyber-api
+    metrics_path: /api/v1/metrics
+    scheme: http
+    bearer_token_file: /etc/prometheus/metrics.token
+    static_configs:
+      - targets: ["api:4000"]
+        labels: { service: api }
+
+  - job_name: psyber-worker
+    metrics_path: /api/v1/metrics
+    static_configs:
+      - targets: ["worker:4000"]
+        labels: { service: worker }
+
+  # Optional exporters (add container to compose to enable):
+  # - job_name: postgres
+  #   static_configs: [{ targets: ["postgres_exporter:9187"] }]
+  # - job_name: redis
+  #   static_configs: [{ targets: ["redis_exporter:9121"] }]
+  # - job_name: node
+  #   static_configs: [{ targets: ["node_exporter:9100"] }]

@@ -1,0 +1,5 @@
+* @psyber-inc/core
+/apps/api/ @psyber-inc/backend
+/apps/web/ @psyber-inc/frontend
+/packages/database/ @psyber-inc/backend
+/.github/ @psyber-inc/devops

@@ -1,0 +1,2 @@
+# Nightly 02:00 UTC pg_dump
+0 2 * * * /backup.sh

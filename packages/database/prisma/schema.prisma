@@ -1,0 +1,1364 @@
+// Psyber AI Marketing OS — Prisma schema
+// Multi-tenant: every domain row carries organizationId.
+// PK: uuid. Soft delete: deletedAt. Audit: createdAt, updatedAt.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================
+// ENUMS
+// ============================================================
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  CANCELED
+  EXPIRED
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  REFUNDED
+}
+
+enum SocialPlatform {
+  FACEBOOK
+  INSTAGRAM
+  X
+  LINKEDIN
+  TIKTOK
+  YOUTUBE
+  PINTEREST
+  THREADS
+}
+
+enum ContentStatus {
+  DRAFT
+  SCHEDULED
+  PUBLISHING
+  PUBLISHED
+  FAILED
+  ARCHIVED
+}
+
+enum AssetType {
+  LOGO
+  COLOR_PALETTE
+  FONT
+  GUIDELINE
+  TEMPLATE
+  IMAGE
+  DOCUMENT
+  OTHER
+}
+
+enum ColorRole {
+  PRIMARY
+  SECONDARY
+  ACCENT
+  NEUTRAL
+  BACKGROUND
+  TEXT
+  CUSTOM
+}
+
+enum FontRole {
+  HEADING
+  BODY
+  MONO
+  DISPLAY
+  CUSTOM
+}
+
+enum FontSource {
+  GOOGLE
+  CUSTOM
+  SYSTEM
+  ADOBE
+}
+
+enum AiProvider {
+  OPENAI
+  ANTHROPIC
+  GOOGLE
+  MIDJOURNEY
+  RUNWAY
+  ELEVENLABS
+  STABILITY
+  OTHER
+}
+
+enum AiKind {
+  TEXT
+  IMAGE
+  VIDEO
+  AUDIO
+  EMBEDDING
+}
+
+enum AiStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELED
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  PROPOSAL
+  UNQUALIFIED
+  WON
+  LOST
+}
+
+enum LeadTaskStatus {
+  OPEN
+  IN_PROGRESS
+  DONE
+  CANCELED
+}
+
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+  SMS
+  PUSH
+  WEBHOOK
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+  READ
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+  LOGIN
+  LOGOUT
+  EXPORT
+  IMPORT
+  PERMISSION_CHANGE
+  OTHER
+}
+
+enum SystemRole {
+  OWNER
+  ADMIN
+  MANAGER
+  EDITOR
+  VIEWER
+}
+
+// ============================================================
+// TENANCY & IDENTITY
+// ============================================================
+
+model Organization {
+  id            String   @id @default(uuid()) @db.Uuid
+  slug          String   @unique
+  name          String
+  billingEmail  String?
+  settings      Json     @default("{}")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  deletedAt     DateTime?
+
+  users           User[]
+  roles           Role[]
+  brands          Brand[]
+  subscriptions   Subscription[]
+  payments        Payment[]
+  notifications   Notification[]
+  auditLogs       AuditLog[]
+  crmPipelines    CrmPipeline[]
+  apiKeys           ApiKey[]
+  analyticsEvents   AnalyticsEvent[]
+  invitations       Invitation[]
+  contentTemplates  ContentTemplate[]
+  invoices          Invoice[]
+
+  @@index([deletedAt])
+  @@map("organizations")
+}
+
+model User {
+  id              String    @id @default(uuid()) @db.Uuid
+  organizationId  String    @db.Uuid
+  email           String
+  passwordHash    String
+  firstName       String?
+  lastName        String?
+  avatarUrl       String?
+  emailVerifiedAt DateTime?
+  lastLoginAt     DateTime?
+  mfaSecret       String?
+  status          String    @default("ACTIVE")
+  isSuperAdmin    Boolean   @default(false)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  deletedAt       DateTime?
+
+  organization        Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userRoles           UserRole[]
+  refreshTokens       RefreshToken[]
+  emailVerifications  EmailVerificationToken[]
+  passwordResets      PasswordResetToken[]
+  notifications       Notification[]
+  auditLogs           AuditLog[]
+  invitationsSent     Invitation[]             @relation("InvitationsSent")
+  invitationsAccepted Invitation[]             @relation("InvitationsAccepted")
+  leadsAssigned       Lead[]                   @relation("LeadAssignedTo")
+  leadNotesCreated    LeadNote[]               @relation("LeadNoteCreatedBy")
+  leadTasksAssigned   LeadTask[]               @relation("LeadTaskAssignedTo")
+  leadTasksCreated    LeadTask[]               @relation("LeadTaskCreatedBy")
+
+  @@unique([organizationId, email])
+  @@index([organizationId, deletedAt])
+  @@index([email])
+  @@index([isSuperAdmin])
+  @@map("users")
+}
+
+model RefreshToken {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @db.Uuid
+  tokenHash  String   @unique
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  userAgent  String?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@map("refresh_tokens")
+}
+
+model EmailVerificationToken {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  tokenHash String   @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@map("email_verification_tokens")
+}
+
+model PasswordResetToken {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  tokenHash String   @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  ipAddress String?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@map("password_reset_tokens")
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  REVOKED
+  EXPIRED
+}
+
+model Invitation {
+  id             String           @id @default(uuid()) @db.Uuid
+  organizationId String           @db.Uuid
+  email          String
+  roleId         String           @db.Uuid
+  invitedById    String           @db.Uuid
+  tokenHash      String           @unique
+  status         InvitationStatus @default(PENDING)
+  expiresAt      DateTime
+  acceptedAt     DateTime?
+  acceptedById   String?          @db.Uuid
+  revokedAt      DateTime?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  role         Role         @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  invitedBy    User         @relation("InvitationsSent", fields: [invitedById], references: [id], onDelete: Cascade)
+  acceptedBy   User?        @relation("InvitationsAccepted", fields: [acceptedById], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, email, status])
+  @@index([organizationId, status])
+  @@index([email, status])
+  @@map("invitations")
+}
+
+model ApiKey {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @db.Uuid
+  name           String
+  keyHash        String    @unique
+  prefix         String
+  lastUsedAt     DateTime?
+  expiresAt      DateTime?
+  scopes         String[]
+  createdAt      DateTime  @default(now())
+  revokedAt      DateTime?
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, revokedAt])
+  @@map("api_keys")
+}
+
+// ============================================================
+// RBAC
+// ============================================================
+
+model Role {
+  id             String      @id @default(uuid()) @db.Uuid
+  organizationId String      @db.Uuid
+  name           String
+  systemRole     SystemRole?
+  description    String?
+  isSystem       Boolean     @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  deletedAt      DateTime?
+
+  organization    Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userRoles       UserRole[]
+  rolePermissions RolePermission[]
+  invitations     Invitation[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId, deletedAt])
+  @@map("roles")
+}
+
+model Permission {
+  id          String   @id @default(uuid()) @db.Uuid
+  key         String   @unique  // e.g. "brand.create", "content.publish"
+  resource    String
+  action      String
+  description String?
+  createdAt   DateTime @default(now())
+
+  rolePermissions RolePermission[]
+
+  @@index([resource, action])
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String @db.Uuid
+  permissionId String @db.Uuid
+  createdAt    DateTime @default(now())
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model UserRole {
+  userId    String @db.Uuid
+  roleId    String @db.Uuid
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+  @@index([roleId])
+  @@map("user_roles")
+}
+
+// ============================================================
+// BRAND
+// ============================================================
+
+model Brand {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  slug           String
+  name           String
+  domain         String?
+  industry       String?
+  description    String?
+  logoUrl        String?
+  primaryColor   String?
+  metadata       Json     @default("{}")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  deletedAt      DateTime?
+
+  organization      Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  assets            BrandAsset[]
+  voice             BrandVoice?
+  colors            BrandColor[]
+  fonts             BrandFont[]
+  guidelines        BrandGuideline[]
+  intelligenceJobs  BrandIntelligenceJob[]
+  contentTemplates  ContentTemplate[]
+  contentGenerations ContentGeneration[]
+  competitors      Competitor[]
+  socialAccounts   SocialAccount[]
+  contentCalendars ContentCalendar[]
+  contentPosts     ContentPost[]
+  landingPages     LandingPage[]
+  forms            Form[]
+  images           Image[]
+  videos           Video[]
+  aiGenerations    AiGeneration[]
+  analyticsEvents  AnalyticsEvent[]
+
+  @@unique([organizationId, slug])
+  @@index([organizationId, deletedAt])
+  @@map("brands")
+}
+
+model BrandAsset {
+  id        String    @id @default(uuid()) @db.Uuid
+  brandId   String    @db.Uuid
+  type      AssetType
+  name      String
+  url       String
+  mimeType  String?
+  sizeBytes BigInt?
+  metadata  Json      @default("{}")
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  brand Brand @relation(fields: [brandId], references: [id], onDelete: Cascade)
+
+  @@index([brandId, type, deletedAt])
+  @@map("brand_assets")
+}
+
+model BrandVoice {
+  id          String   @id @default(uuid()) @db.Uuid
+  brandId     String   @unique @db.Uuid
+  tone        String?
+  style       String?
+  personality String?
+  doList      String[] @default([])
+  dontList    String[] @default([])
+  examples    Json     @default("[]")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  brand Brand @relation(fields: [brandId], references: [id], onDelete: Cascade)
+
+  @@map("brand_voices")
+}
+
+model BrandColor {
+  id        String    @id @default(uuid()) @db.Uuid
+  brandId   String    @db.Uuid
+  name      String
+  role      ColorRole @default(CUSTOM)
+  hex       String
+  rgb       String?
+  cmyk      String?
+  pantone   String?
+  position  Int       @default(0)
+  metadata  Json      @default("{}")
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  brand Brand @relation(fields: [brandId], references: [id], onDelete: Cascade)
+
+  @@unique([brandId, name])
+  @@index([brandId, role, deletedAt])
+  @@map("brand_colors")
+}
+
+model BrandFont {
+  id          String     @id @default(uuid()) @db.Uuid
+  brandId     String     @db.Uuid
+  family      String
+  role        FontRole   @default(CUSTOM)
+  source      FontSource @default(GOOGLE)
+  url         String?
+  weights     Int[]      @default([])
+  fallback    String?
+  licenseInfo String?
+  position    Int        @default(0)
+  metadata    Json       @default("{}")
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  deletedAt   DateTime?
+
+  brand Brand @relation(fields: [brandId], references: [id], onDelete: Cascade)
+
+  @@unique([brandId, family, role])
+  @@index([brandId, role, deletedAt])
+  @@map("brand_fonts")
+}
+
+enum SocialWebhookStatus {
+  RECEIVED
+  PROCESSED
+  IGNORED
+  INVALID
+}
+
+model OAuthState {
+  id             String   @id @default(uuid()) @db.Uuid
+  state          String   @unique
+  organizationId String   @db.Uuid
+  brandId        String   @db.Uuid
+  platform       SocialPlatform
+  redirectUri    String
+  userId         String   @db.Uuid
+  metadata       Json     @default("{}")
+  expiresAt      DateTime
+  usedAt         DateTime?
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId, platform])
+  @@map("oauth_states")
+}
+
+model SocialWebhookEvent {
+  id             String              @id @default(uuid()) @db.Uuid
+  platform       SocialPlatform
+  organizationId String?             @db.Uuid
+  brandId        String?             @db.Uuid
+  contentPostId  String?             @db.Uuid
+  externalEventId String?
+  eventType      String
+  status         SocialWebhookStatus @default(RECEIVED)
+  signatureValid Boolean             @default(false)
+  payload        Json                @default("{}")
+  receivedAt     DateTime            @default(now())
+  processedAt    DateTime?
+
+  @@index([platform, receivedAt])
+  @@index([contentPostId])
+  @@map("social_webhook_events")
+}
+
+model ContentPostAttempt {
+  id            String   @id @default(uuid()) @db.Uuid
+  contentPostId String   @db.Uuid
+  attempt       Int
+  succeeded     Boolean
+  errorMessage  String?
+  responseSnippet String?
+  durationMs    Int?
+  createdAt     DateTime @default(now())
+
+  @@index([contentPostId, createdAt])
+  @@map("content_post_attempts")
+}
+
+enum ContentChannel {
+  FACEBOOK_POST
+  INSTAGRAM_POST
+  LINKEDIN_POST
+  BLOG
+  AD_COPY
+  EMAIL
+  WHATSAPP_CAMPAIGN
+}
+
+enum ContentGenerationStatus {
+  PENDING
+  GENERATING
+  READY
+  FAILED
+  APPROVED
+  SCHEDULED
+  PUBLISHED
+  ARCHIVED
+}
+
+model ContentTemplate {
+  id             String         @id @default(uuid()) @db.Uuid
+  organizationId String         @db.Uuid
+  brandId        String?        @db.Uuid
+  name           String
+  channel        ContentChannel
+  systemPrompt   String?
+  promptTemplate String
+  variables      Json           @default("[]")
+  isDefault      Boolean        @default(false)
+  createdById    String?        @db.Uuid
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  deletedAt      DateTime?
+
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  brand        Brand?              @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  generations  ContentGeneration[]
+
+  @@unique([organizationId, brandId, channel, name])
+  @@index([organizationId, channel, deletedAt])
+  @@index([brandId, channel, deletedAt])
+  @@map("content_templates")
+}
+
+model ContentGeneration {
+  id              String                  @id @default(uuid()) @db.Uuid
+  brandId         String                  @db.Uuid
+  organizationId  String                  @db.Uuid
+  channel         ContentChannel
+  status          ContentGenerationStatus @default(PENDING)
+  title           String?
+  body            String?
+  variants        Json                    @default("[]")
+  hashtags        String[]                @default([])
+  metadata        Json                    @default("{}")
+  userPrompt      String
+  composedPrompt  String?
+  templateId      String?                 @db.Uuid
+  aiGenerationId  String?                 @db.Uuid
+  provider        String?
+  model           String?
+  approvedAt      DateTime?
+  approvedById    String?                 @db.Uuid
+  scheduledAt     DateTime?
+  publishedAt     DateTime?
+  socialAccountId String?                 @db.Uuid
+  tokensInput     Int?
+  tokensOutput    Int?
+  costCents       Int?
+  durationMs      Int?
+  errorMessage    String?
+  createdById     String?                 @db.Uuid
+  createdAt       DateTime                @default(now())
+  updatedAt       DateTime                @updatedAt
+  deletedAt       DateTime?
+
+  brand    Brand            @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  template ContentTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+
+  @@index([brandId, channel, status, createdAt])
+  @@index([organizationId, status, createdAt])
+  @@index([brandId, deletedAt])
+  @@map("content_generations")
+}
+
+enum IntelligenceJobStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+  CANCELED
+}
+
+model BrandIntelligenceJob {
+  id             String               @id @default(uuid()) @db.Uuid
+  brandId        String               @db.Uuid
+  organizationId String               @db.Uuid
+  url            String
+  status         IntelligenceJobStatus @default(QUEUED)
+  attempts       Int                  @default(0)
+  startedAt      DateTime?
+  completedAt    DateTime?
+  error          String?
+  result         Json?
+  queueJobId     String?
+  createdById    String?              @db.Uuid
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+
+  brand Brand @relation(fields: [brandId], references: [id], onDelete: Cascade)
+
+  @@index([brandId, status, createdAt])
+  @@index([organizationId, status])
+  @@map("brand_intelligence_jobs")
+}
+
+model BrandGuideline {
+  id        String    @id @default(uuid()) @db.Uuid
+  brandId   String    @db.Uuid
+  section   String
+  title     String
+  content   String
+  position  Int       @default(0)
+  version   Int       @default(1)
+  metadata  Json      @default("{}")
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  brand Brand @relation(fields: [brandId], references: [id], onDelete: Cascade)
+
+  @@index([brandId, section, deletedAt])
+  @@map("brand_guidelines")
+}
+
+model Competitor {
+  id        String    @id @default(uuid()) @db.Uuid
+  brandId   String    @db.Uuid
+  name      String
+  domain    String?
+  notes     String?
+  metadata  Json      @default("{}")
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  brand Brand @relation(fields: [brandId], references: [id], onDelete: Cascade)
+
+  @@index([brandId, deletedAt])
+  @@map("competitors")
+}
+
+// ============================================================
+// SOCIAL & CONTENT
+// ============================================================
+
+model SocialAccount {
+  id              String         @id @default(uuid()) @db.Uuid
+  brandId         String         @db.Uuid
+  platform        SocialPlatform
+  externalId      String
+  handle          String
+  accessToken     String         // store encrypted at app layer
+  refreshToken    String?
+  tokenExpiresAt  DateTime?
+  scopes          String[]       @default([])
+  metadata        Json           @default("{}")
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  deletedAt       DateTime?
+
+  brand        Brand         @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  contentPosts ContentPost[]
+
+  @@unique([brandId, platform, externalId])
+  @@index([brandId, platform, deletedAt])
+  @@map("social_accounts")
+}
+
+model ContentCalendar {
+  id        String    @id @default(uuid()) @db.Uuid
+  brandId   String    @db.Uuid
+  name      String
+  timezone  String    @default("UTC")
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  brand Brand         @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  posts ContentPost[]
+
+  @@index([brandId, deletedAt])
+  @@map("content_calendars")
+}
+
+model ContentPost {
+  id                  String        @id @default(uuid()) @db.Uuid
+  brandId             String        @db.Uuid
+  calendarId          String?       @db.Uuid
+  socialAccountId     String?       @db.Uuid
+  contentGenerationId String?       @db.Uuid
+  status              ContentStatus @default(DRAFT)
+  caption             String?
+  hashtags            String[]      @default([])
+  mediaUrls           String[]      @default([])
+  scheduledAt         DateTime?
+  publishedAt         DateTime?
+  externalPostId      String?
+  externalPostUrl     String?
+  queueJobId          String?
+  attempts            Int           @default(0)
+  lastAttemptAt       DateTime?
+  errorMessage        String?
+  metadata            Json          @default("{}")
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+  deletedAt           DateTime?
+
+  brand         Brand            @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  calendar      ContentCalendar? @relation(fields: [calendarId], references: [id], onDelete: SetNull)
+  socialAccount SocialAccount?   @relation(fields: [socialAccountId], references: [id], onDelete: SetNull)
+  images        Image[]
+  videos        Video[]
+  aiGenerations AiGeneration[]
+
+  @@index([brandId, status, scheduledAt])
+  @@index([brandId, deletedAt])
+  @@index([scheduledAt])
+  @@map("content_posts")
+}
+
+// ============================================================
+// AI / MEDIA
+// ============================================================
+
+model AiGeneration {
+  id             String     @id @default(uuid()) @db.Uuid
+  brandId        String     @db.Uuid
+  contentPostId  String?    @db.Uuid
+  provider       AiProvider
+  model          String
+  kind           AiKind
+  status         AiStatus   @default(QUEUED)
+  prompt         String
+  systemPrompt   String?
+  parameters     Json       @default("{}")
+  result         Json?
+  tokensInput    Int?
+  tokensOutput   Int?
+  costCents      Int?
+  durationMs     Int?
+  errorMessage   String?
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+  deletedAt      DateTime?
+
+  brand       Brand        @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  contentPost ContentPost? @relation(fields: [contentPostId], references: [id], onDelete: SetNull)
+
+  @@index([brandId, kind, status, createdAt])
+  @@index([brandId, deletedAt])
+  @@map("ai_generations")
+}
+
+model Image {
+  id             String   @id @default(uuid()) @db.Uuid
+  brandId        String   @db.Uuid
+  contentPostId  String?  @db.Uuid
+  url            String
+  thumbnailUrl   String?
+  width          Int?
+  height         Int?
+  sizeBytes      BigInt?
+  mimeType       String?
+  altText        String?
+  source         String?  // upload | ai | stock
+  metadata       Json     @default("{}")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  deletedAt      DateTime?
+
+  brand       Brand        @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  contentPost ContentPost? @relation(fields: [contentPostId], references: [id], onDelete: SetNull)
+
+  @@index([brandId, deletedAt])
+  @@map("images")
+}
+
+model Video {
+  id             String   @id @default(uuid()) @db.Uuid
+  brandId        String   @db.Uuid
+  contentPostId  String?  @db.Uuid
+  url            String
+  thumbnailUrl   String?
+  durationSec    Int?
+  width          Int?
+  height         Int?
+  sizeBytes      BigInt?
+  mimeType       String?
+  source         String?
+  metadata       Json     @default("{}")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  deletedAt      DateTime?
+
+  brand       Brand        @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  contentPost ContentPost? @relation(fields: [contentPostId], references: [id], onDelete: SetNull)
+
+  @@index([brandId, deletedAt])
+  @@map("videos")
+}
+
+// ============================================================
+// LANDING PAGES / FORMS / LEADS
+// ============================================================
+
+model LandingPage {
+  id           String    @id @default(uuid()) @db.Uuid
+  brandId      String    @db.Uuid
+  slug         String
+  title        String
+  description  String?
+  htmlContent  String?
+  jsonContent  Json      @default("{}")
+  publishedUrl String?
+  isPublished  Boolean   @default(false)
+  publishedAt  DateTime?
+  seoMetadata  Json      @default("{}")
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
+
+  brand Brand  @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  forms Form[]
+
+  @@unique([brandId, slug])
+  @@index([brandId, isPublished, deletedAt])
+  @@map("landing_pages")
+}
+
+model Form {
+  id            String   @id @default(uuid()) @db.Uuid
+  brandId       String   @db.Uuid
+  landingPageId String?  @db.Uuid
+  name          String
+  fields        Json     @default("[]")
+  submitAction  Json     @default("{}")
+  successMessage String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  deletedAt     DateTime?
+
+  brand       Brand        @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  landingPage LandingPage? @relation(fields: [landingPageId], references: [id], onDelete: SetNull)
+  leads       Lead[]
+
+  @@index([brandId, deletedAt])
+  @@map("forms")
+}
+
+model Lead {
+  id              String     @id @default(uuid()) @db.Uuid
+  brandId         String     @db.Uuid
+  formId          String?    @db.Uuid
+  pipelineStageId String?    @db.Uuid
+  assignedToId    String?    @db.Uuid
+  email           String?
+  phone           String?
+  firstName       String?
+  lastName        String?
+  company         String?
+  jobTitle        String?
+  valueCents      Int?
+  status          LeadStatus @default(NEW)
+  score           Int        @default(0)
+  source          String?
+  utm             Json       @default("{}")
+  customFields    Json       @default("{}")
+  movedToStageAt  DateTime?
+  closedAt        DateTime?
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+  deletedAt       DateTime?
+
+  brand         Brand          @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  form          Form?          @relation(fields: [formId], references: [id], onDelete: SetNull)
+  pipelineStage PipelineStage? @relation(fields: [pipelineStageId], references: [id], onDelete: SetNull)
+  assignedTo    User?          @relation("LeadAssignedTo", fields: [assignedToId], references: [id], onDelete: SetNull)
+  notes         LeadNote[]
+  tasks         LeadTask[]
+
+  @@index([brandId, status, createdAt])
+  @@index([brandId, pipelineStageId])
+  @@index([brandId, assignedToId])
+  @@index([brandId, email])
+  @@index([brandId, deletedAt])
+  @@map("leads")
+}
+
+model LeadNote {
+  id          String   @id @default(uuid()) @db.Uuid
+  leadId      String   @db.Uuid
+  brandId     String   @db.Uuid
+  body        String
+  createdById String?  @db.Uuid
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  deletedAt   DateTime?
+
+  lead      Lead  @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  createdBy User? @relation("LeadNoteCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([leadId, createdAt])
+  @@map("lead_notes")
+}
+
+model LeadTask {
+  id           String         @id @default(uuid()) @db.Uuid
+  leadId       String         @db.Uuid
+  brandId      String         @db.Uuid
+  title        String
+  description  String?
+  status       LeadTaskStatus @default(OPEN)
+  dueAt        DateTime?
+  completedAt  DateTime?
+  assignedToId String?        @db.Uuid
+  createdById  String?        @db.Uuid
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  deletedAt    DateTime?
+
+  lead       Lead  @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  assignedTo User? @relation("LeadTaskAssignedTo", fields: [assignedToId], references: [id], onDelete: SetNull)
+  createdBy  User? @relation("LeadTaskCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([leadId, status])
+  @@index([brandId, status, dueAt])
+  @@index([assignedToId, status])
+  @@map("lead_tasks")
+}
+
+// ============================================================
+// CRM
+// ============================================================
+
+model CrmPipeline {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  name           String
+  description    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  deletedAt      DateTime?
+
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  stages       PipelineStage[]
+
+  @@index([organizationId, deletedAt])
+  @@map("crm_pipelines")
+}
+
+model PipelineStage {
+  id         String   @id @default(uuid()) @db.Uuid
+  pipelineId String   @db.Uuid
+  name       String
+  position   Int
+  probability Int     @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  deletedAt  DateTime?
+
+  pipeline CrmPipeline @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
+  leads    Lead[]
+
+  @@unique([pipelineId, position])
+  @@index([pipelineId, deletedAt])
+  @@map("pipeline_stages")
+}
+
+// ============================================================
+// ANALYTICS
+// ============================================================
+
+model AnalyticsEvent {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  brandId        String?  @db.Uuid
+  eventName      String
+  eventType      String
+  entityType     String?
+  entityId       String?  @db.Uuid
+  userId         String?  @db.Uuid
+  sessionId      String?
+  value          Decimal? @db.Decimal(14, 4)
+  currency       String?
+  properties     Json     @default("{}")
+  occurredAt     DateTime @default(now())
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  brand        Brand?       @relation(fields: [brandId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, occurredAt])
+  @@index([organizationId, brandId, eventName, occurredAt])
+  @@index([entityType, entityId])
+  @@map("analytics_events")
+}
+
+model DailyMetric {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  brandId        String?  @db.Uuid
+  bucketDate     DateTime @db.Date
+  metric         String
+  count          Int      @default(0)
+  uniqueUsers    Int      @default(0)
+  totalValue     Decimal  @default(0) @db.Decimal(14, 4)
+  metadata       Json     @default("{}")
+  computedAt     DateTime @default(now())
+
+  @@unique([organizationId, brandId, bucketDate, metric])
+  @@index([organizationId, brandId, bucketDate])
+  @@index([metric, bucketDate])
+  @@map("daily_metrics")
+}
+
+// ============================================================
+// BILLING
+// ============================================================
+
+model FeatureFlag {
+  id                 String   @id @default(uuid()) @db.Uuid
+  key                String   @unique
+  name               String
+  description        String?
+  enabledGlobally    Boolean  @default(false)
+  rolloutPercentage  Int      @default(0)
+  conditions         Json     @default("{}")
+  createdById        String?  @db.Uuid
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  assignments FeatureFlagAssignment[]
+
+  @@map("feature_flags")
+}
+
+model FeatureFlagAssignment {
+  flagKey        String
+  organizationId String   @db.Uuid
+  enabled        Boolean
+  metadata       Json     @default("{}")
+  createdById    String?  @db.Uuid
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  flag FeatureFlag @relation(fields: [flagKey], references: [key], onDelete: Cascade)
+
+  @@id([flagKey, organizationId])
+  @@index([organizationId])
+  @@map("feature_flag_assignments")
+}
+
+enum PlanTier {
+  STARTER
+  GROWTH
+  AGENCY
+  ENTERPRISE
+}
+
+model Plan {
+  id                 String   @id @default(uuid()) @db.Uuid
+  code               String   @unique
+  tier               PlanTier
+  name               String
+  description        String?
+  priceCents         Int
+  currency           String   @default("USD")
+  interval           String   // month | year
+  stripePriceId      String?  @unique
+  stripeProductId    String?
+  aiCreditsIncluded  Int      @default(0)
+  meterLimits        Json     @default("{}")
+  features           Json     @default("{}")
+  isPublic           Boolean  @default(true)
+  isActive           Boolean  @default(true)
+  position           Int      @default(0)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  subscriptions Subscription[]
+
+  @@index([tier, isActive])
+  @@map("plans")
+}
+
+enum InvoiceStatus {
+  DRAFT
+  OPEN
+  PAID
+  VOID
+  UNCOLLECTIBLE
+}
+
+model Invoice {
+  id                  String        @id @default(uuid()) @db.Uuid
+  organizationId      String        @db.Uuid
+  subscriptionId      String?       @db.Uuid
+  stripeInvoiceId     String        @unique
+  number              String?
+  status              InvoiceStatus @default(DRAFT)
+  amountDueCents      Int
+  amountPaidCents     Int           @default(0)
+  amountRemainingCents Int          @default(0)
+  currency            String        @default("USD")
+  hostedInvoiceUrl    String?
+  pdfUrl              String?
+  periodStart         DateTime?
+  periodEnd           DateTime?
+  issuedAt            DateTime?
+  paidAt              DateTime?
+  metadata            Json          @default("{}")
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  subscription Subscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, status, issuedAt])
+  @@map("invoices")
+}
+
+model UsageRecord {
+  id              String   @id @default(uuid()) @db.Uuid
+  organizationId  String   @db.Uuid
+  subscriptionId  String?  @db.Uuid
+  metric          String
+  periodStart     DateTime
+  periodEnd       DateTime
+  count           Int      @default(0)
+  metadata        Json     @default("{}")
+  updatedAt       DateTime @updatedAt
+  createdAt       DateTime @default(now())
+
+  @@unique([organizationId, metric, periodStart])
+  @@index([organizationId, metric, periodEnd])
+  @@map("usage_records")
+}
+
+enum AiCreditReason {
+  PLAN_REFILL
+  TOPUP
+  USAGE_DEBIT
+  REFUND
+  ADJUSTMENT
+  TRIAL_GRANT
+  EXPIRY
+}
+
+model AiCreditLedger {
+  id              String         @id @default(uuid()) @db.Uuid
+  organizationId  String         @db.Uuid
+  subscriptionId  String?        @db.Uuid
+  reason          AiCreditReason
+  delta           Int
+  balanceAfter    Int
+  referenceType   String?
+  referenceId     String?        @db.Uuid
+  metadata        Json           @default("{}")
+  createdById     String?        @db.Uuid
+  createdAt       DateTime       @default(now())
+
+  @@index([organizationId, createdAt])
+  @@index([subscriptionId, createdAt])
+  @@map("ai_credit_ledger")
+}
+
+model Subscription {
+  id                  String             @id @default(uuid()) @db.Uuid
+  organizationId      String             @db.Uuid
+  planId              String             @db.Uuid
+  status              SubscriptionStatus @default(TRIALING)
+  externalCustomerId  String?
+  externalSubId       String?            @unique
+  stripeCheckoutId    String?            @unique
+  trialEndsAt         DateTime?
+  currentPeriodStart  DateTime?
+  currentPeriodEnd    DateTime?
+  cancelAtPeriodEnd   Boolean            @default(false)
+  canceledAt          DateTime?
+  aiCreditsBalance    Int                @default(0)
+  aiCreditsRefilledAt DateTime?
+  metadata            Json               @default("{}")
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+  deletedAt           DateTime?
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  plan         Plan             @relation(fields: [planId], references: [id])
+  payments     Payment[]
+  invoices     Invoice[]
+
+  @@index([organizationId, status])
+  @@index([currentPeriodEnd])
+  @@map("subscriptions")
+}
+
+model Payment {
+  id                 String        @id @default(uuid()) @db.Uuid
+  organizationId     String        @db.Uuid
+  subscriptionId     String?       @db.Uuid
+  amountCents        Int
+  currency           String        @default("USD")
+  status             PaymentStatus @default(PENDING)
+  provider           String        // stripe | paypal | ...
+  externalPaymentId  String?       @unique
+  receiptUrl         String?
+  failureReason      String?
+  paidAt             DateTime?
+  refundedAt         DateTime?
+  metadata           Json          @default("{}")
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  subscription Subscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, status, createdAt])
+  @@map("payments")
+}
+
+// ============================================================
+// NOTIFICATIONS
+// ============================================================
+
+model Notification {
+  id             String              @id @default(uuid()) @db.Uuid
+  organizationId String              @db.Uuid
+  userId         String?             @db.Uuid
+  channel        NotificationChannel
+  status         NotificationStatus  @default(PENDING)
+  type           String
+  title          String
+  body           String?
+  data           Json                @default("{}")
+  sentAt         DateTime?
+  readAt         DateTime?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, userId, readAt])
+  @@index([organizationId, status, createdAt])
+  @@map("notifications")
+}
+
+// ============================================================
+// AUDIT LOG
+// ============================================================
+
+model AuditLog {
+  id             String      @id @default(uuid()) @db.Uuid
+  organizationId String      @db.Uuid
+  userId         String?     @db.Uuid
+  action         AuditAction
+  resource       String
+  resourceId     String?     @db.Uuid
+  ipAddress      String?
+  userAgent      String?
+  changes        Json        @default("{}")
+  metadata       Json        @default("{}")
+  createdAt      DateTime    @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+  @@index([organizationId, resource, resourceId])
+  @@index([userId, createdAt])
+  @@map("audit_logs")
+}
